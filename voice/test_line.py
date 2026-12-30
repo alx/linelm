@@ -1,0 +1,92 @@
+import io
+import socket
+import threading
+import unittest
+from unittest.mock import patch
+
+from games import Call, MENU
+from server import Line, Phone, packet
+
+
+class Games(unittest.TestCase):
+    def setUp(self):
+        self.c = Call()
+
+    def test_routes(self):
+        for i, name in enumerate(("Élise", "une chasse au trésor", "le sas", "radio", "musée", "code secret"), 1):
+            for choice in (name, str(i), ("un", "deux", "trois", "quatre", "cinq", "six")[i-1]):
+                self.assertEqual(self.c.reply("menu"), MENU)
+                first = self.c.reply(choice)
+                self.assertEqual(self.c.mode, i)
+                self.assertEqual(self.c.reply("répète"), first)
+
+    def test_sas(self):
+        for text in ("trois", "ouvre", "indice", "sauver la vie", "égaliser la pression",
+                     "soleil mer lune", "n'ouvre pas"):
+            self.c.reply(text)
+            self.assertEqual(self.c.mode, 3)
+        self.assertIn("Déclic", self.c.reply("Ouvre le sas"))
+
+    def test_elise(self):
+        self.c.reply("parler")
+        self.assertIn("souhait", self.c.reply("Je voudrais voyager"))
+        self.assertEqual(Call().mode, 0)
+        self.c.reply("au revoir")
+        self.assertTrue(self.c.done)
+
+    def test_hunt(self):
+        self.c.reply("2")
+        for _, answers, hint in self.c.items:
+            self.assertEqual(self.c.reply("indice"), hint)
+            self.c.reply(answers.split("|")[0])
+        self.assertEqual(self.c.mode, 0)
+
+    def test_radio(self):
+        self.c.reply("4")
+        self.assertIn("Parasites", self.c.reply("zut"))
+        for n in range(2, 6):
+            self.c.reply(" ".join(self.c.signal[:n]))
+        self.assertEqual(self.c.mode, 0)
+
+    def test_museum(self):
+        self.c.reply("5")
+        self.assertIn("deux indices", self.c.reply("j'accuse la peintre"))
+        self.c.reply("horloge")
+        self.c.reply("gardien")
+        self.assertIn("Bravo", self.c.reply("j'accuse la peintre"))
+
+    def test_safe(self):
+        self.c.reply("six")
+        self.c.secret = 9
+        self.assertIn("grand", self.c.reply("huit"))
+        self.assertIn("petit", self.c.reply("10"))
+        self.assertIn("carte", self.c.reply("neuf"))
+        self.c.reply("six")
+        self.c.secret = 9
+        for _ in range(5):
+            self.c.reply("1")
+        self.assertEqual(self.c.mode, 0)
+
+
+class Transport(unittest.TestCase):
+    def test_truncated(self):
+        with self.assertRaises(EOFError):
+            packet(io.BytesIO(b"\x10\x01\x40x"))
+
+    @patch("server.synth", return_value=bytes(320))
+    def test_call(self, speak):
+        class Fake:
+            def listen(self, frames):
+                return "au revoir" if next(frames) else ""
+
+        with Line(("127.0.0.1", 0), Phone) as server:
+            server.model = Fake()
+            thread = threading.Thread(target=server.handle_request)
+            thread.start()
+            with socket.create_connection(server.server_address, timeout=3) as sock, sock.makefile("rb") as stream:
+                sock.sendall(b"\x01\x00\x10" + bytes(16))
+                self.assertEqual(packet(stream), (16, bytes(320)))
+                self.assertEqual(packet(stream), (16, bytes(320)))
+                self.assertEqual(stream.read(3), bytes(3))
+                self.assertIn("bientôt", speak.call_args.args[0])
+            thread.join()

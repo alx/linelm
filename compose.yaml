@@ -1,0 +1,39 @@
+name: linelm
+services:
+  voice:
+    build: ./voice
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',5001),2).close()"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+    networks: [avr]
+  avr-asterisk:
+    image: agentvoiceresponse/avr-asterisk
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      voice:
+        condition: service_healthy
+    networks: [avr, sip]
+    ports:
+      - "${LINE_IP:?run deploy.sh}:5060:5060/tcp"
+      - "${LINE_IP}:10000-10050:10000-10050/udp"
+    volumes:
+      - ./private/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./pbx/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./pbx/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./pbx/disabled.conf:/etc/asterisk/manager.conf:ro
+      - ./pbx/disabled.conf:/etc/asterisk/http.conf:ro
+      - ./pbx/disabled.conf:/etc/asterisk/ari.conf:ro
+      - ./pbx/disabled.conf:/etc/asterisk/queues.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show application AudioSocket' | grep -q 'Synopsis' && asterisk -rx 'pjsip show endpoints' | grep -q 1000 && asterisk -rx 'dialplan show 5001@line' | grep -q AudioSocket"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+networks:
+  avr:
+    internal: true
+  sip: {}

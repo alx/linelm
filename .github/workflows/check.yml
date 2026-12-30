@@ -1,0 +1,22 @@
+name: French phone line
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      LINE_IP: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash deploy.sh
+      - name: Test internal Asterisk call
+        run: |
+          docker compose exec -T avr-asterisk asterisk -rx 'channel originate Local/5001@line application Wait 10'
+          sleep 4
+          docker compose exec -T avr-asterisk asterisk -rx 'core show channels concise' | grep -i AudioSocket
+      - if: failure()
+        run: docker compose logs --tail=80
+      - if: always()
+        run: docker compose down
