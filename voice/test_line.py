@@ -20,6 +20,17 @@ class Games(unittest.TestCase):
                 self.assertEqual(self.c.mode, i)
                 self.assertEqual(self.c.reply("répète"), first)
 
+    def test_phone_transcripts(self):
+        for phrase, target in [("Je choisis en.", 1), ("Je choisis Sainte.", 5),
+                               ("Je vois ici.", 0), ("en", 0), ("sainte", 0),
+                               ("Je choisis le numéro six.", 6)]:
+            call = Call()
+            call.reply(phrase)
+            self.assertEqual(call.mode, target)
+        self.c.reply("Je vois ici.")
+        self.c.reply("6")
+        self.assertEqual(self.c.mode, 6)
+
     def test_sas(self):
         for text in ("trois", "ouvre", "indice", "sauver la vie", "égaliser la pression",
                      "soleil mer lune", "n'ouvre pas"):
@@ -76,7 +87,7 @@ class Transport(unittest.TestCase):
     @patch("server.synth", return_value=bytes(320))
     def test_call(self, speak):
         class Fake:
-            def listen(self, frames):
+            def listen(self, frames, *, menu=False):
                 return "au revoir" if next(frames) else ""
 
         with Line(("127.0.0.1", 0), Phone) as server:

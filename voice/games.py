@@ -6,7 +6,7 @@ import unicodedata
 MENU = ("Bienvenue sur la ligne des curiosités. Quel service veux-tu ? "
         "Un, discussion avec Élise. Deux, chasse au trésor. Trois, le sas. "
         "Quatre, radio fantôme. Cinq, le musée. Six, code secret. "
-        "Après le message, dis je choisis, suivi du numéro, ou tape le chiffre. Dis menu ou tape zéro pour revenir, ou au revoir pour raccrocher.")
+        "Dis par exemple, je choisis le numéro trois, ou tape le chiffre. Dis menu ou tape zéro pour revenir, ou au revoir pour raccrocher.")
 NAMES = ("un|une|discussion|elise|eliza|parler|conversation", "deux|chasse|tresor",
          "trois|sas|porte|espace|escape", "quatre|radio|fantome|memoire",
          "cinq|musee|enquete|vol", "six|code|secret|nombre")
@@ -68,6 +68,10 @@ class Call:
 
     def play(self, t):
         if not self.mode:
+            # Narrow homophone repairs to an explicit selection phrase.
+            match = re.fullmatch(r"(?:je choisis (?:le )?(?:numero )?|numero )(en|saint|sainte)", t)
+            if match:
+                t = "1" if match[1] == "en" else "5"
             for n, aliases in enumerate(NAMES, 1):
                 if has(t, str(n) + "|" + aliases):
                     # An article in "une chasse" should not select Élise.
@@ -76,7 +80,7 @@ class Call:
                     self.mode, self.step = n, 0
                     break
             else:
-                return "Je n'ai pas compris. " + MENU
+                return "Je n'ai pas compris. Essaie le nom du service ou le clavier. " + MENU
             if self.mode == 1:
                 return "Je suis Élise, un jeu de conversation. À quoi penses-tu aujourd'hui ?"
             if self.mode == 2:

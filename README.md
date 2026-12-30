@@ -1,6 +1,6 @@
 # LineLM · La ligne des curiosités
 
-Dial **5001** from a registered SIP client. Wait until the welcome message finishes, then say **« Je choisis trois »** or press **3**. Each call has its own game state. Say **« menu »** or press **0** to switch, **« répète »** to hear the last prompt and **« au revoir »** to hang up.
+Dial **5001** from a registered SIP client. Wait until the welcome message finishes, then say **« Je choisis le numéro trois »** or press **3**. Each call has its own game state. Say **« menu »** or press **0** to switch, **« répète »** to hear the last prompt and **« au revoir »** to hang up.
 
 | Key | Service | How to play |
 |---|---|---|
@@ -37,7 +37,7 @@ docker compose --env-file private/compose.env exec voice python smoke.py
 docker compose --env-file private/compose.env down
 ~~~
 
-For updates, pull with git pull --ff-only and rerun bash deploy.sh between calls. It recreates containers and retains the password. Private configuration is ignored by Git. The build runs unit tests and a network-isolated synthetic French speech check, requiring five of six correct routes. CI also originates an internal test call. For a text-only preview, run python3 voice/games.py. Run tests with Python 3.12 from voice using python -m unittest.
+For updates, pull with git pull --ff-only and rerun bash deploy.sh between calls. It recreates containers and retains the password. Private configuration is ignored by Git. The build runs unit tests and a network-isolated synthetic French speech check, failing if no choice routes correctly. A partial score below five prints a warning. CI runs a separate strict check requiring five of six correct routes and originates an internal test call. For a text-only preview, run python3 voice/games.py. Run tests with Python 3.12 from voice using python -m unittest.
 
 ## Design and credits
 

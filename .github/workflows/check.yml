@@ -11,6 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash deploy.sh
+      - name: Require at least five correct French voice routes
+        run: docker compose exec -T voice python smoke.py --strict
       - name: Test internal Asterisk call
         run: |
           docker compose exec -T avr-asterisk asterisk -rx 'channel originate Local/5001@line application Wait 10'

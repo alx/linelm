@@ -27,19 +27,23 @@ class Model:
         load = bind("load_file", ptr, string, string, string, size)
         self.new = bind("session_new", ptr, ptr, string, ptr, c.c_uint32, c.c_int, string, size)
         self.push = bind("session_push", string, ptr, ptr, size)
+        self.context = bind("session_set_context", None, ptr, string, string, string, c.c_float)
         self.free = bind("session_free", None, ptr)
         error = c.create_string_buffer(512)
         self.obj = load(b"fr-de.tzf", b"silero_vad.onnx", error, len(error))
         if not self.obj:
             raise RuntimeError(error.value)
 
-    def listen(self, frames):
+    def listen(self, frames, *, menu=False):
         error = c.create_string_buffer(512)
-        session = self.new(self.obj, b"fr", None, 2, 1, error, len(error))
+        session = self.new(self.obj, b"fr", None, 4 if menu else 2, 1, error, len(error))
         if not session:
             raise RuntimeError(error.value)
         state, words = None, []
         try:
+            if menu:
+                self.context(session, "Élise chasse au trésor sas radio fantôme musée code secret".encode(),
+                             "Je choisis le numéro un deux trois quatre cinq six".encode(), None, 1.5)
             for frame in frames:
                 if isinstance(frame, str):
                     return frame
@@ -156,7 +160,7 @@ class Phone(socketserver.StreamRequestHandler):
                 while not self.frames.empty():
                     self.frames.get_nowait()
                 self.listening.set()
-                text = self.server.model.listen(self.incoming(60 if call.mode == 2 else 20))
+                text = self.server.model.listen(self.incoming(60 if call.mode == 2 else 20), menu=call.mode == 0)
                 self.listening.clear()
                 if self.closed.is_set():
                     break
