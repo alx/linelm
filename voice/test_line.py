@@ -158,3 +158,12 @@ class Conversation(unittest.TestCase):
             self.assertEqual(a.get_nowait(), "fr-hello")
             self.assertTrue(b.empty())
         self.assertFalse(hub.rooms)
+
+    @patch("conference.engine")
+    def test_subword_boundaries(self, engine):
+        from conference import translate
+        from unittest.mock import Mock
+        translator = Mock()
+        translator.translate_batch.return_value = [Mock(hypotheses=[["▁Je", "▁voudrais▁prendre", "▁le", "▁train", "."]])]
+        engine.return_value = Mock(), translator
+        self.assertEqual(translate("sample", "en", "fr"), "Je voudrais prendre le train.")

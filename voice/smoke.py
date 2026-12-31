@@ -44,7 +44,7 @@ if "--strict" in sys.argv:
             assert heard.strip(" .!?") in elise.reply(heard)
         spoken = translate(heard, source, target)
         print(source, heard, target, spoken)
-        if not spoken or spoken == heard or not render(spoken, target):
+        if not spoken or "▁" in spoken or spoken == heard or not render(spoken, target):
             raise RuntimeError("Speech translation failed")
         if keyword not in translate(phrase, source, target).lower():
             raise RuntimeError("Lost destination in translation")

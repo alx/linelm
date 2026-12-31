@@ -22,7 +22,8 @@ def translate(text, source, target):
     tokenizer, translator = engine(source, target)
     tokens = tokenizer.encode(text, out_type=str)
     result = translator.translate_batch([tokens], beam_size=2, max_decoding_length=160)
-    return tokenizer.decode(result[0].hypotheses[0])
+    # OPUS can emit pieces outside the tokenizer vocabulary, including word markers.
+    return "".join(result[0].hypotheses[0]).replace("▁", " ").strip()
 
 
 class Rooms:
