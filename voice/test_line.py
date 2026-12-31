@@ -167,3 +167,61 @@ class Conversation(unittest.TestCase):
         translator.translate_batch.return_value = [Mock(hypotheses=[["▁Je", "▁voudrais▁prendre", "▁le", "▁train", "."]])]
         engine.return_value = Mock(), translator
         self.assertEqual(translate("sample", "en", "fr"), "Je voudrais prendre le train.")
+
+
+class LiveConference(unittest.TestCase):
+    def test_mix_minus_and_cleanup(self):
+        from conference import Rooms, SILENCE
+        hub = Rooms()
+        with hub.join("0001", "fr") as a, hub.join("0001", "fr") as b, hub.join("0002", "en") as other:
+            with hub.join("0001", "en") as c:
+                hub.relay("0001", a, b"\x01\x00" * 160)
+                hub.relay("0001", b, b"\x02\x00" * 160)
+                self.assertEqual(hub.mix(a), b"\x02\x00" * 160)
+                self.assertEqual(hub.mix(b), b"\x01\x00" * 160)
+                self.assertEqual(hub.mix(c), b"\x03\x00" * 160)
+                self.assertEqual(hub.mix(other), SILENCE)
+                hub.relay("0001", c, b"C" * 320)
+            self.assertEqual(hub.mix(a), SILENCE)
+            hub.publish("0001", a, "bonjour")
+            self.assertTrue(b.empty())
+
+    @patch("server.synth", return_value=bytes(320))
+    @patch("server.render", return_value=bytes(320))
+    def test_live_before_recognition(self, render, synth):
+        from contextlib import ExitStack
+        import time
+
+        class Silent:
+            def listen(self, frames, **kwargs):
+                for frame in frames:
+                    if isinstance(frame, str):
+                        return frame
+                return ""
+
+        with Line(("127.0.0.1", 0), Phone) as server, ExitStack() as stack:
+            server.model = Silent()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            stack.callback(server.shutdown)
+            peers = []
+            for _ in range(2):
+                sock = stack.enter_context(socket.create_connection(server.server_address, timeout=2))
+                stream = stack.enter_context(sock.makefile("rb"))
+                sock.sendall(b"\x01\x00\x10" + bytes(16))
+                sock.sendall(b"".join(b"\x03\x00\x01" + bytes([k]) for k in b"711234"))
+                for _ in range(3):
+                    packet(stream)
+                peers.append((sock, stream))
+            pcm = b"\x23\x14" * 160
+            start = time.monotonic()
+            peers[0][0].sendall(b"\x10\x01\x40" + pcm)
+            for _ in range(20):
+                if packet(peers[1][1])[1] == pcm:
+                    break
+            else:
+                self.fail("Live frame missing while recognizer waited")
+            self.assertLess(time.monotonic() - start, 1)
+            for _ in range(4):
+                self.assertEqual(packet(peers[0][1])[1], bytes(320))
+            for sock, _ in peers:
+                sock.sendall(b"\x03\x00\x010" + bytes(3))

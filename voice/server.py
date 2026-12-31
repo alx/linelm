@@ -11,7 +11,7 @@ import time
 
 
 from games import Call, MENU
-from conference import rooms
+from conference import rooms, FRAME
 
 
 class Model:
@@ -115,14 +115,19 @@ class Phone(socketserver.StreamRequestHandler):
             while not self.closed.is_set():
                 kind, data = packet(self.rfile)
                 if kind == 3 and len(data) == 1 and data.isdigit():
+                    if data == b"0":
+                        self.live = None  # mute immediately even if decoding is busy
                     self.keys.put_nowait(data.decode("ascii"))
-                if self.listening.is_set() and kind == 16 and data and len(data) % 2 == 0:
-                    self.frames.put_nowait(data)
+                if kind == 16 and data and len(data) % 2 == 0:
+                    live = self.live
+                    if live is not None:
+                        rooms.relay(*live, data)
+                    if self.listening.is_set() and not self.frames.full():
+                        self.frames.put_nowait(data)
         except (EOFError, OSError, queue.Full):
             self.closed.set()
 
-    def incoming(self, seconds, inbox=None):
-        quiet_since = 0
+    def incoming(self, seconds):
         yield bytes(8000)  # quiet lead-in for Silero
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline and not self.closed.is_set():
@@ -130,12 +135,7 @@ class Phone(socketserver.StreamRequestHandler):
                 if not self.keys.empty():
                     yield self.keys.get_nowait()
                     return
-                if inbox is not None and not inbox.empty() and time.monotonic() - quiet_since > 1.5:
-                    return
-                frame = self.frames.get(timeout=0.1)
-                if audioop.rms(frame, 2) > 400:
-                    quiet_since = time.monotonic()
-                yield frame
+                yield self.frames.get(timeout=0.1)
             except queue.Empty:
                 yield bytes(1600)  # advance pause detection during silence suppression
 
@@ -175,16 +175,55 @@ class Phone(socketserver.StreamRequestHandler):
                 pass
         raise EOFError
 
-    def listen(self, model, seconds, menu=False, inbox=None):
+    def listen(self, model, seconds, menu=False):
         if not self.keys.empty():
             return self.keys.get_nowait()
         while not self.frames.empty():
             self.frames.get_nowait()
         self.listening.set()
         try:
-            return model.listen(self.incoming(seconds, inbox), menu=menu)
+            return model.listen(self.incoming(seconds), menu=menu)
         finally:
             self.listening.clear()
+
+    def playout(self, inbox, translated, stop):
+        # Exactly one paced AudioSocket writer per listener. Never wait for ASR or TTS.
+        tick = time.monotonic()
+        audio = b""
+        offset = 0
+        resume = 0
+        try:
+            while not stop.is_set() and not self.closed.is_set():
+                pcm = rooms.mix(inbox)
+                now = time.monotonic()
+                if audioop.rms(pcm, 2) > 250:
+                    resume = now + 0.3
+                if offset >= len(audio) and not translated.empty():
+                    audio = translated.get_nowait()
+                    offset = 0
+                if offset < len(audio) and now >= resume:
+                    chunk = audio[offset:offset+FRAME].ljust(FRAME, b"\0")
+                    pcm = audioop.add(pcm, chunk, 2)
+                    offset += FRAME
+                self.request.sendall(b"\x10\x01\x40" + pcm)
+                tick = max(tick + 0.02, time.monotonic())
+                stop.wait(tick - time.monotonic())
+        except OSError:
+            self.closed.set()
+
+    def dub(self, inbox, translated, lang, stop):
+        while not stop.is_set():
+            try:
+                text = inbox.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            pcm = render(text, lang)
+            while not stop.is_set():
+                try:
+                    translated.put(pcm, timeout=0.2)
+                    break
+                except queue.Full:
+                    continue
 
     def conference(self, deadline):
         self.say("For English, press two.", "en")
@@ -197,24 +236,33 @@ class Phone(socketserver.StreamRequestHandler):
                  "Enter the four digit room number.", lang)
         code = "".join(self.digit() for _ in range(4))
         model = self.server.model if fr else english()
+        self.say("Micro en direct après ce message. Zéro pour sortir." if fr else
+                 "Your microphone goes live after this message. Press zero to leave.", lang)
         with rooms.join(code, lang) as inbox:
-            self.say("Tu es dans la salle. Parlez à tour de rôle. Zéro pour sortir." if fr else
-                     "You joined the room. Take turns speaking. Press zero to leave.", lang)
-            while time.monotonic() < deadline and not self.closed.is_set():
-                if not self.keys.empty():
-                    if self.keys.get_nowait() == "0":
+            stop = threading.Event()
+            translated = queue.Queue(maxsize=1)
+            writer = threading.Thread(target=self.playout, args=(inbox, translated, stop), daemon=True)
+            with self.send_lock:
+                self.playing = True
+            self.live = (code, inbox)
+            writer.start()
+            threading.Thread(target=self.dub, args=(inbox, translated, lang, stop), daemon=True).start()
+            try:
+                while time.monotonic() < deadline and not self.closed.is_set():
+                    text = self.listen(model, 20)
+                    if text == "0" or self.closed.is_set():
                         return
-                    continue
-                if not inbox.empty():
-                    self.say(inbox.get_nowait(), lang, private=True)
-                    continue
-                text = self.listen(model, 20, inbox=inbox)
-                if text == "0" or self.closed.is_set():
-                    return
-                if text and not (len(text) == 1 and text.isdigit()):
-                    rooms.publish(code, inbox, text)
+                    if text and not (len(text) == 1 and text.isdigit()):
+                        rooms.publish(code, inbox, text)
+            finally:
+                self.live = None
+                stop.set()
+                writer.join()
+                with self.send_lock:
+                    self.playing = False
 
     def handle(self):
+        self.live = None
         self.request.settimeout(90)
         self.closed, self.listening = threading.Event(), threading.Event()
         self.frames = queue.Queue(250)
