@@ -17,6 +17,7 @@ aors=1000
 disallow=all
 allow=ulaw,alaw
 direct_media=no
+dtmf_mode=rfc4733
 media_address=@IP@
 force_rport=yes
 rewrite_contact=yes

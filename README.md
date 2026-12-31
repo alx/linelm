@@ -1,6 +1,6 @@
 # LineLM · La ligne des curiosités
 
-Dial **5001** from a registered SIP client. Wait until the welcome message finishes, then say **« Je choisis le numéro trois »** or press **3**. Each call has its own game state. Say **« menu »** or press **0** to switch, **« répète »** to hear the last prompt and **« au revoir »** to hang up.
+Dial **5001** from a registered SIP client. Press a key during the greeting or wait for it to finish and say **« Je choisis le numéro trois »** or press **3**. Each call has its own game state. Say **« menu »** or press **0** to switch, **« répète »** to hear the last prompt and **« au revoir »** to hang up.
 
 | Key | Service | How to play |
 |---|---|---|
@@ -10,8 +10,9 @@ Dial **5001** from a registered SIP client. Wait until the welcome message finis
 | 4 | Radio fantôme | Reconstruct an increasingly long string of words from a lost station. |
 | 5 | Le musée invisible | Check alibis against a stopped clock. Gather two clues and accuse a suspect. |
 | 6 | Code secret | Crack a random number from 1 to 16 in five guesses. |
+| 7 | Conférence traduite | Enter a private room and hear French or English speech in your chosen language. |
 
-The keypad is for menu selection. Play by speaking between prompts. The line ends after three silent turns or about 15 minutes. A treasure hunt allows 60 seconds per answer. Other turns allow 20 seconds. Short isolated words can be harder to recognize than a sentence.
+Keypad input interrupts prompts. Élise repeats the transcript before asking a scripted follow-up. Say « répète » to hear it again. Play by speaking between prompts. The line ends after three silent turns or about 15 minutes. A treasure hunt allows 60 seconds per answer. Other turns allow 20 seconds. Conference calls ignore silent turns. Short isolated words can be harder to recognize than a sentence.
 
 ## Install on lamai270
 
@@ -52,3 +53,11 @@ The bot keeps audio and transcripts in memory only. Asterisk can log call metada
 * **Le standard de 1927** — connect callers using clues from voices and a changing switchboard directory.
 * **Minuit à Matabiau** — reconcile three contradictory announcements to catch a phantom train from Toulouse.
 * **Le mot interdit** — explain an object without using any of three forbidden words. The line counts slips.
+
+## Translated calls on extension 5001
+
+Each person calls 5001 on their own phone. Press **7**, then **1** for French or **2** for English, then the same four digits on each phone. For example, 710357 and 720357 join room 0357. Press **0** after joining to leave. Each participant speaks and listens in their selected language. Use the RFC 4733 keypad setting in your softphone.
+
+A room exists only while occupied. Share a fresh code privately. Anyone with line access who knows or guesses the code can join. This is for trusted users. The shared SIP account allows four registered contacts. Use short sentences, take turns, and wait for playback to end before speaking. The system recognizes a completed phrase, translates it locally and plays a synthesized voice to the other participants. Same-language peers hear a synthesized transcript. There is no raw audio mix, self playback, recording or replay history. Slow listeners can miss turns if eight are already queued. Translation is approximate and latency depends on CPU load. Calls remain subject to the 15 minute limit.
+
+The build adds TinyASR en-ru-uk, [Piper Lessac medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium) and both French–English [Argos Translate packages](https://github.com/argosopentech/argospm-index) v1.9, served with SentencePiece and CTranslate2 on CPU. OPUS-MT models by Jörg Tiedemann and Santhosh Thottingal (2020), CC BY 4.0. No external API or paid account. Run the synthetic bilingual G.711 test with docker compose --env-file private/compose.env exec voice python smoke.py --strict.

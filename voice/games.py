@@ -5,11 +5,11 @@ import unicodedata
 
 MENU = ("Bienvenue sur la ligne des curiosités. Quel service veux-tu ? "
         "Un, discussion avec Élise. Deux, chasse au trésor. Trois, le sas. "
-        "Quatre, radio fantôme. Cinq, le musée. Six, code secret. "
+        "Quatre, radio fantôme. Cinq, le musée. Six, code secret. Sept, conférence traduite. "
         "Dis par exemple, je choisis le numéro trois, ou tape le chiffre. Dis menu ou tape zéro pour revenir, ou au revoir pour raccrocher.")
 NAMES = ("un|une|discussion|elise|eliza|parler|conversation", "deux|chasse|tresor",
          "trois|sas|porte|espace|escape", "quatre|radio|fantome|memoire",
-         "cinq|musee|enquete|vol", "six|code|secret|nombre")
+         "cinq|musee|enquete|vol", "six|code|secret|nombre", "sept|conference|traduction|traduite|translation")
 OBJECTS = [
     ("un objet qui sert à écrire", "stylo|crayon|feutre|craie|marqueur", "Il laisse une trace sur le papier."),
     ("quelque chose qui se porte au pied", "chaussette|chaussettes|chaussure|chaussures|chausson|chaussons|tennis|basket", "Cherche une paire."),
@@ -63,7 +63,12 @@ class Call:
             self.mode = 0
             self.last = MENU
         elif t:
-            self.last = self.play(t)
+            response = self.play(t)
+            if self.mode == 1 and self.step:
+                # Reflect the actual transcription. Never put this in the shared TTS cache.
+                heard = " ".join(raw.split())[:140].strip(" .!?")
+                response = f"J’ai entendu « {heard} ». {response}"
+            self.last = response
         return self.last
 
     def play(self, t):
@@ -96,11 +101,21 @@ class Call:
                 self.seen = set()
                 return ("Le tableau invisible a disparu. Examine l'horloge, interroge le gardien "
                         "ou la peintre. Puis dis j'accuse et le nom du suspect.")
+            if self.mode == 7:
+                return "Conférence. Tape un pour le français."
             self.secret = random.randint(1, 16)
             return "Le coffre attend un nombre de un à seize. Tu as cinq essais. Quel nombre proposes-tu ?"
 
         if self.mode == 1:
             self.step += 1
+            if has(t, "bonjour|salut|coucou"):
+                return "Bonjour ! Comment se passe ta journée ?"
+            if has(t, "comment (tu vas|vas tu|ca va)"):
+                return "Je suis prête à discuter. Et toi, comment vas-tu ?"
+            if has(t, "tu m entends|tu me comprends|tu m ecoutes"):
+                return "Oui, je t’entends. Est-ce que j’ai bien répété tes mots ?"
+            if has(t, "travail|boulot|ecole|lycee"):
+                return "Quel moment de ta journée t’a le plus marqué ?"
             if has(t, "triste|peur|inquiet|fatigue|mal"):
                 return "Ça a l'air difficile. Qu'est-ce qui t'aiderait aujourd'hui ?"
             if has(t, "aime|adore|heureux|content|joie"):

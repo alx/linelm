@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash deploy.sh
-      - name: Require at least five correct French voice routes
+      - name: Check menu, Élise and bilingual G.711 speech translation
         run: docker compose exec -T voice python smoke.py --strict
       - name: Test internal Asterisk call
         run: |

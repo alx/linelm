@@ -101,3 +101,60 @@ class Transport(unittest.TestCase):
                 self.assertEqual(stream.read(3), bytes(3))
                 self.assertIn("bientôt", speak.call_args.args[0])
             thread.join()
+
+    def test_interrupt_running_menu(self):
+        def prompt(text):
+            return b"M" * 64000 if text == MENU else b"E" * 320
+
+        class Fake:
+            def listen(self, frames, **kwargs):
+                for frame in frames:
+                    if isinstance(frame, str):
+                        return frame
+                return ""
+
+        with patch("server.synth", side_effect=prompt), Line(("127.0.0.1", 0), Phone) as server:
+            server.model = Fake()
+            threading.Thread(target=server.handle_request).start()
+            with socket.create_connection(server.server_address, timeout=1) as sock, sock.makefile("rb") as stream:
+                sock.sendall(b"\x01\x00\x10" + bytes(16))
+                self.assertEqual(packet(stream)[1][0:1], b"M")
+                sock.sendall(b"\x03\x00\x011")
+                for _ in range(10):
+                    if packet(stream)[1][:1] == b"E":
+                        break
+                else:
+                    self.fail("Key did not interrupt the four-second menu")
+                sock.sendall(bytes(3))
+
+
+class Conversation(unittest.TestCase):
+    def test_reflection(self):
+        c = Call()
+        c.reply("1")
+        self.assertIn("Je voudrais partir à Toulouse", c.reply("Je voudrais partir à Toulouse."))
+        self.assertIn("je t’entends", c.reply("Tu m'entends ?"))
+
+    def test_flush_at_deadline(self):
+        from server import Model
+        model = Model.__new__(Model)
+        model.obj = model.lang = None
+        model.new = lambda *args: 1
+        model.free = lambda _: None
+        model.finish = lambda _: '[{"type":"commit","words":[{"text":"Bonjour"}]}]'
+        self.assertEqual(model.listen([]), "Bonjour")
+
+    @patch("conference.translate", side_effect=lambda t, s, d: d + "-" + t)
+    def test_rooms(self, translator):
+        from conference import Rooms
+        hub = Rooms()
+        with hub.join("1234", "fr") as a, hub.join("1234", "en") as b, hub.join("1234", "en") as c, hub.join("4321", "fr") as other:
+            hub.publish("1234", a, "bonjour")
+            self.assertTrue(a.empty() and other.empty())
+            self.assertEqual(b.get_nowait(), "en-bonjour")
+            self.assertEqual(c.get_nowait(), "en-bonjour")
+            translator.assert_called_once()
+            hub.publish("1234", b, "hello")
+            self.assertEqual(a.get_nowait(), "fr-hello")
+            self.assertTrue(b.empty())
+        self.assertFalse(hub.rooms)
